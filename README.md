@@ -19,6 +19,8 @@ La clave permanece en Cloudflare Workers. Se valida origen, tipo y tamaño de so
 
 ## Datos y modo sin conexión
 
+El almacenamiento de recursos para uso sin conexión está habilitado en la demo publicada. En desarrollo (`npm run dev`) se desactiva para evitar que los módulos de Vite sustituyan hojas CSS en la caché. Si una versión anterior dejó la página local sin estilos, abre `http://localhost:3000/repair.html` y pulsa «Volver a Soulink»: solo retira el service worker de Soulink y las cachés `soulink-shell-*`; conserva perfiles y resultados en `localStorage`.
+
 Los perfiles, actividades y resultados se conservan en `localStorage` del dispositivo. El service worker guarda la interfaz y sus recursos; se necesita una primera carga con conexión y que el navegador permita almacenamiento. Los registros y biblioteca funcionan localmente; la IA requiere conexión. No existe sincronización entre escuela y familia. El selector de rol demuestra perspectivas, no es un control de acceso. El almacenamiento local no está cifrado por la aplicación. Borrar los datos del sitio en el navegador elimina los registros.
 
 Soulink Adapt aplica reglas explícitas a la última observación para proponer minutos, pasos y pausas. El servidor incorpora hasta ocho observaciones en cada generación; no entrena el modelo. Las plantillas incluidas están etiquetadas como ejemplos.
