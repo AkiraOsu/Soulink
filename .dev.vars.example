@@ -1,0 +1,4 @@
+# Para el servidor local de Cloudflare: copia a .dev.vars y completa localmente.
+# No subas .dev.vars al repositorio.
+OPENAI_API_KEY=
+OPENAI_MODEL=
