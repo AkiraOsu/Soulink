@@ -1,44 +1,1386 @@
 'use client';
-import {useEffect,useState} from 'react';
-import {ArrowRight,ArrowUpRight,BookOpen,Check,ChevronRight,Clock3,CloudOff,Heart,House,Layers3,Leaf,Lightbulb,Plus,Settings2,ShieldCheck,Sparkles,Target,TrendingUp,Users,WandSparkles,Wifi,X} from 'lucide-react';
-import {Sidebar,SidebarProvider,SidebarContent,SidebarFooter,SidebarHeader,SidebarMenu,SidebarMenuItem,SidebarMenuButton,SidebarTrigger} from '@/components/ui/sidebar';
-import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@/components/ui/dialog';
-import {Select,SelectTrigger,SelectValue,SelectContent,SelectItem} from '@/components/ui/select';
-import {Progress} from '@/components/ui/progress';
-import {initialProfiles,examples,adaptation,type Profile,type Activity,type RecordEntry} from '@/lib/soulink';
-import {setupOffline} from '@/lib/offline';
-const nav=[{name:'Mi espacio',icon:House},{name:'Perfiles',icon:Users},{name:'Actividades',icon:BookOpen},{name:'Soulink Cards',icon:Layers3},{name:'Progreso',icon:TrendingUp}];
-function Choice({value,onChange,values,label}:{value:string;onChange:(s:string)=>void;values:string[];label:string}){return <Select value={value} onValueChange={v=>v&&onChange(v)}><SelectTrigger aria-label={label} className="choice"><SelectValue/></SelectTrigger><SelectContent>{values.map(v=><SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent></Select>}
-export default function Home(){
-const [page,setPage]=useState('Mi espacio'),[role,setRole]=useState('Docente'),[profiles,setProfiles]=useState<Profile[]>(initialProfiles),[selected,setSelected]=useState('leo'),[activities,setActivities]=useState<Activity[]>(examples),[records,setRecords]=useState<RecordEntry[]>([]),[ready,setReady]=useState(false),[online,setOnline]=useState(true),[storageError,setStorageError]=useState(''),[toast,setToast]=useState(''),[modal,setModal]=useState(''),[active,setActive]=useState<Activity|null>(null),[step,setStep]=useState(-1),[busy,setBusy]=useState(false),[error,setError]=useState(''),[aiReady,setAiReady]=useState(false),[goal,setGoal]=useState('Reconocer emociones'),[kind,setKind]=useState('Actividad educativa'),[source,setSource]=useState('Lee la historia y responde cinco preguntas por escrito sobre cómo se sienten los personajes.'),[draft,setDraft]=useState<Profile>(initialProfiles[0]);
-const p=profiles.find(v=>v.id===selected)||profiles[0],history=records.filter(r=>r.profileId===p.id),plan=adaptation(history),saved=activities.filter(a=>!a.profileId||a.profileId===p.id);
-useEffect(()=>{try{const stored=localStorage.getItem('soulink-v1');if(stored){const d=JSON.parse(stored);if(d.version===1&&Array.isArray(d.profiles)&&d.profiles.length){setProfiles(d.profiles);setActivities(d.activities||examples);setRecords(d.records||[]);setSelected(d.profiles[0].id)}}}catch{setStorageError('No pudimos leer los datos locales. Puedes continuar con los ejemplos.')}setReady(true);const sync=()=>setOnline(navigator.onLine);sync();window.addEventListener('online',sync);window.addEventListener('offline',sync);fetch('/api/ai').then(r=>r.json() as Promise<{configured:boolean}>).then(d=>setAiReady(d.configured===true)).catch(()=>{});void setupOffline().catch(()=>{});return()=>{window.removeEventListener('online',sync);window.removeEventListener('offline',sync)}},[]);
-useEffect(()=>{if(ready)try{localStorage.setItem('soulink-v1',JSON.stringify({version:1,profiles,activities,records}))}catch{setStorageError('El almacenamiento está lleno o bloqueado. Los cambios no se conservarán.')}},[ready,profiles,activities,records]);
-useEffect(()=>{if(toast){const t=setTimeout(()=>setToast(''),4500);return()=>clearTimeout(t)}},[toast]);
-useEffect(()=>{const context=(document as Document&{modelContext?:{registerTool:(t:unknown,o:unknown)=>Promise<void>}}).modelContext;if(!context)return;const c=new AbortController();Promise.resolve(context.registerTool({name:'soulink_open_activity_creator',description:'Abre el formulario de actividad; no genera ni guarda contenido.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:false},execute(input:unknown){if(!input||typeof input!=='object'||Object.keys(input).length)throw Error('No se aceptan parámetros');setModal('create');return{opened:true}}},{signal:c.signal})).catch(()=>{});return()=>c.abort()},[]);
-function openActivity(a:Activity){setActive(a);setStep(-1);setError('');setModal('activity')}
-function create(){setGoal(p.goal);setError('');setModal('create')}
-async function generate(cards=false){setBusy(true);setError('');try{const res=await fetch('/api/ai',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profile:{age:p.age,goal,interests:p.interests,support:p.support,preferences:p.preferences,skills:p.skills},kind,source:cards?source:'',history:history.slice(-8).map(({outcome})=>({outcome}))})});const data=await res.json() as {error?:string;activity:Activity};if(!res.ok)throw Error(data.error||'No se pudo generar la actividad.');const a={...data.activity,id:crypto.randomUUID(),profileId:p.id,origin:'IA',category:kind};setActivities(prev=>[a,...prev]);openActivity(a)}catch(e){setError(e instanceof Error?e.message:'No se pudo conectar. Intenta de nuevo.')}finally{setBusy(false)}}
-function feedback(outcome:string){if(!active)return;setRecords(prev=>[...prev,{id:crypto.randomUUID(),profileId:p.id,activityId:active.id,title:active.title,outcome,date:new Date().toISOString(),role}]);setModal('');setToast('Registro guardado. Soulink Adapt actualizó la siguiente propuesta.')}
-function saveProfile(e:React.FormEvent){e.preventDefault();if(!draft.name.trim())return;setProfiles(prev=>prev.some(v=>v.id===draft.id)?prev.map(v=>v.id===draft.id?draft:v):[...prev,draft]);setSelected(draft.id);setModal('');setToast('Perfil guardado en este dispositivo.')}
-const title=page==='Mi espacio'?'Un nuevo día para aprender.':page==='Soulink Cards'?'Tus actividades, a su manera.':page==='Perfiles'?'Cada niño, su propio camino.':page==='Progreso'?'Los pequeños pasos cuentan.':page==='Configuración'?'Un espacio de confianza.':'Un mundo de posibilidades.';
-return <SidebarProvider style={{'--sidebar-width':'248px'} as React.CSSProperties}>
-<Sidebar className="soulink-sidebar"><SidebarHeader className="brand"><span className="brand-mark"><Heart size={24}/></span><span>soulink<span className="brand-dot">.</span></span></SidebarHeader><SidebarContent><div className="workspace-label">TU ESPACIO DE APRENDIZAJE</div><SidebarMenu className="navigation">{nav.map(n=><SidebarMenuItem key={n.name}><SidebarMenuButton isActive={page===n.name} onClick={()=>setPage(n.name)} className="nav-item"><n.icon size={19}/><span>{n.name}</span>{n.name==='Soulink Cards'&&<span className="mini-new">NUEVO</span>}</SidebarMenuButton></SidebarMenuItem>)}</SidebarMenu><div className="sidebar-note"><div className="note-icon"><Leaf size={20}/></div><h3>A su ritmo.<br/>A su manera.</h3><p>Cada pequeño avance es una gran conexión.</p><span>Juntos, hacemos la diferencia <Heart size={12}/></span></div></SidebarContent><SidebarFooter className="sidebar-bottom"><button onClick={()=>setPage('Configuración')}><Settings2 size={18}/>Configuración</button><div className="user-row"><span className="avatar teacher">{role==='Docente'?'AS':'FM'}</span><div><b>{role==='Docente'?'Ana Sofía':'Familia de '+p.name}</b><small>{role==='Docente'?'Espacio docente':'Espacio familiar'}</small></div><ShieldCheck size={17}/></div></SidebarFooter></Sidebar>
-<div className="app-shell"><header className="topbar"><div className="breadcrumb"><SidebarTrigger className="mobile-trigger"/><span>Mi espacio</span><ChevronRight size={14}/><b>{page==='Mi espacio'?'Inicio':page}</b></div><div className="top-actions"><span className="connection">{online?<Wifi size={15}/>:<CloudOff size={15}/>}<span>{online?'Guardado local':'Sin conexión'}</span><i/></span><Choice value={role} onChange={setRole} values={['Docente','Familia']} label="Cambiar espacio de demostración"/><span className="demo-pill">DEMO</span></div></header>
-<main><div className="page-heading"><div><div className="eyebrow">{page==='Mi espacio'?'CADA FORMA DE APRENDER CUENTA':page.toUpperCase()}</div><h1>{title}</h1><p>{page==='Mi espacio'?(role==='Docente'?'Un espacio para acompañar, conectar y descubrir su potencial.':'Acompañemos su aprendizaje desde casa, a su ritmo.'):page==='Soulink Cards'?'Transforma una tarea que ya tienes en una experiencia más accesible.':page==='Progreso'?'Observaciones educativas para acompañar, sin comparar.':page==='Perfiles'?'Conoce sus intereses, fortalezas y apoyos preferidos.':'Experiencias que se adaptan a sus intereses y necesidades.'}</p></div>{page!=='Configuración'&&<button className="btn primary" onClick={page==='Perfiles'?()=>{setDraft({...initialProfiles[0],id:crypto.randomUUID(),name:'',interests:'',skills:''});setModal('profile')}:create}><Plus size={18}/>{page==='Perfiles'?'Nuevo perfil':'Crear actividad'}</button>}</div>
-{storageError&&<div role="alert" className="error">{storageError}</div>}
-{page!=='Perfiles'&&page!=='Configuración'&&<div className="profile-strip"><div className="profile-picker"><span className={'avatar '+p.color}>{p.name[0]}</span><div><small>ESTAMOS ACOMPAÑANDO A</small><Choice value={p.name} onChange={name=>{const found=profiles.find(v=>v.name===name);if(found)setSelected(found.id)}} values={profiles.map(v=>v.name)} label="Perfil activo"/></div><span className="age">{p.age} años</span></div><div className="profile-interest"><span>Le encanta</span><b>{p.interests}</b></div><div className="profile-interest"><span>Aprende mejor con</span><b>{p.preferences}</b></div><button className="text-button" onClick={()=>{setDraft(p);setModal('profile')}}>Ver perfil<ArrowUpRight size={16}/></button></div>}
-{page==='Mi espacio'&&<><div className="overview-grid"><section className="welcome-card"><div className="soft-label"><Sparkles size={15}/> APRENDIZAJE PERSONALIZADO</div><h2>Una actividad.<br/><span>Mil formas de aprender.</span></h2><p>Empecemos por lo que le gusta a {p.name}.<br/>Adaptemos el resto a lo que necesita.</p><button className="btn white" onClick={create}>Preparar una actividad<ArrowRight size={17}/></button><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="orbit-center"><Sparkles size={42}/></div><span className="orbit-tag tag-one"><Heart size={16}/>Sus intereses</span><span className="orbit-tag tag-two"><Target size={16}/>Su ritmo</span></section><section className="adapt-card"><div className="card-top"><span className="icon-box purple"><Sparkles size={21}/></span><span className="badge purple-badge">SOULINK ADAPT</span></div><h2>Aprendemos con {p.name}</h2><p>{history.length?'Tu última observación nos ayuda a ajustar la próxima experiencia.':'Cada experiencia nos ayuda a encontrar lo que mejor funciona.'}</p><div className="adapt-insight"><Lightbulb size={20}/><div><b>{plan.label}</b><span>{plan.description}</span></div></div><button className="text-button" onClick={()=>setPage('Progreso')}>Ver su camino<ArrowRight size={16}/></button></section></div><div className="stats-grid"><div className="stat"><span className="icon-box mint"><BookOpen size={21}/></span><div><strong>{saved.length}</strong><span>Actividades disponibles</span></div><small>Listas para explorar</small></div><div className="stat"><span className="icon-box peach"><Target size={21}/></span><div><strong>{history.length}</strong><span>Experiencias registradas</span></div><small>{history.length?'Cada paso cuenta':'Un nuevo comienzo'}</small></div><div className="stat"><span className="icon-box purple"><Heart size={21}/></span><div><strong>{plan.minutes} <em>min</em></strong><span>Duración sugerida</span></div><small>Con espacio para pausar</small></div></div></>}
-{(page==='Mi espacio'||page==='Actividades')&&<section><div className="section-heading"><div><h2>{page==='Mi espacio'?'Para descubrir con '+p.name:'Biblioteca de actividades'}</h2><p>Elige una experiencia y adáptala juntos.</p></div>{page==='Mi espacio'&&<button className="text-button" onClick={()=>setPage('Actividades')}>Ver todas<ArrowRight size={16}/></button>}</div><div className="activities-grid">{saved.map((a,i)=><button className="activity-card" key={a.id} onClick={()=>openActivity(a)}><div className={'activity-visual visual-'+i%3}><span className="activity-category">{a.category}</span>{i%3===0?<div className="emotion-row"><span>😊</span><span>😌</span><span>😮</span></div>:i%3===1?<div className="routine-row"><span>🧼</span><ChevronRight/><span>👐</span><ChevronRight/><span>✨</span></div>:<div className="count-row"><span>🪐</span><span>⭐</span><span>🚀</span></div>}<span className="origin-label">{a.origin==='IA'?<Sparkles size={12}/>:<BookOpen size={12}/>} {a.origin==='IA'?'Creada con IA':'Ejemplo incluido'}</span></div><div className="activity-body"><h3>{a.title}</h3><p>{a.description}</p><div className="activity-meta"><span><Clock3 size={14}/>{a.minutes} min</span><span>{a.steps.length} pasos</span><span className="card-arrow"><ArrowUpRight size={17}/></span></div></div></button>)}</div></section>}
-{page==='Mi espacio'&&<div className="cards-banner"><span className="icon-box mint"><Layers3 size={25}/></span><div><h3>Lo que ya tienes puede ser un nuevo comienzo.</h3><p>Convierte tus actividades en versiones adaptadas con Soulink Cards.</p></div><button className="btn outline" onClick={()=>setPage('Soulink Cards')}>Explorar Cards<ArrowRight size={16}/></button></div>}
-{page==='Perfiles'&&<div className="profile-grid">{profiles.map(v=><section className="panel profile-card" key={v.id}><span className={'avatar large '+v.color}>{v.name[0]}</span><span className="badge">Perfil ficticio · demo</span><h2>{v.name} <small>{v.age} años</small></h2><p>{v.goal}</p><dl><dt>Intereses</dt><dd>{v.interests}</dd><dt>Fortalezas</dt><dd>{v.skills}</dd><dt>Apoyos preferidos</dt><dd>{v.preferences}</dd></dl><button className="btn outline" onClick={()=>{setDraft(v);setModal('profile')}}>Editar perfil<ArrowUpRight size={16}/></button></section>)}</div>}
-{page==='Soulink Cards'&&<div className="cards-editor"><section className="panel"><span className="icon-box mint"><Layers3/></span><h2>La actividad original</h2><p>Pega las instrucciones. Usa ejemplos sin datos personales.</p><label htmlFor="source">Instrucciones de la actividad</label><textarea id="source" maxLength={4000} value={source} onChange={e=>setSource(e.target.value)} rows={7}/><label htmlFor="cards-goal">Objetivo educativo</label><input id="cards-goal" maxLength={180} value={goal} onChange={e=>setGoal(e.target.value)}/><button className="btn primary full" disabled={busy||!online||!source.trim()||!goal.trim()} onClick={()=>generate(true)}><WandSparkles size={18}/>{busy?'Adaptando actividad…':'Adaptar con IA'}</button>{error&&<p className="error" role="alert">{error}</p>}<p className="small-muted">{aiReady?'Se enviarán las instrucciones y preferencias educativas al proveedor de IA.':'La conexión de IA está preparada. Falta configurar el proveedor en el servidor.'}</p></section><section className="panel cards-explanation"><span className="badge purple-badge">ASÍ SE PUEDE ADAPTAR</span><h2>El mismo objetivo.<br/>Un camino más accesible.</h2>{['Instrucciones breves y concretas','Una acción en cada paso','Sugerencias de apoyos visuales','Pausas y dificultad ajustadas'].map((v,i)=><div className="explain-step" key={v}><span>{i+1}</span><p>{v}</p><Check size={17}/></div>)}<div className="notice">Revisa cada propuesta antes de usarla. La adaptación por IA requiere conexión y un proveedor configurado.</div></section></div>}
-{page==='Progreso'&&<div className="progress-layout"><section className="panel"><h2>El camino de {p.name}</h2><p>Observaciones registradas en este dispositivo.</p>{history.length===0?<div className="empty"><Leaf size={38}/><h3>Su historia empieza aquí</h3><p>Realiza una actividad y registra cómo fue para ver sus avances.</p><button className="btn primary" onClick={()=>setPage('Actividades')}>Elegir una actividad</button></div>:<div className="history">{history.slice().reverse().map(r=><div key={r.id}><span className="icon-box mint"><Check size={17}/></span><div><b>{r.title}</b><span>{r.outcome} · {r.role}</span></div><small>{new Date(r.date).toLocaleDateString('es-MX')}</small></div>)}</div>}</section><section className="panel"><span className="badge purple-badge">SIGUIENTE EXPERIENCIA</span><h2>{plan.label}</h2><p>{plan.description}</p><dl><dt>Duración orientativa</dt><dd>{plan.minutes} minutos</dd><dt>Pasos sugeridos</dt><dd>{plan.steps}</dd><dt>Descansos</dt><dd>{plan.breaks}</dd></dl><p className="small-muted">Los ajustes locales siguen reglas de demostración. La IA recibe las observaciones al generar la siguiente actividad; no se entrena un modelo con ellas.</p><button className="btn primary" onClick={create}>Crear con estos ajustes</button></section></div>}
-{page==='Configuración'&&<section className="panel settings-panel"><h2>Aprender con tranquilidad</h2><div className="setting-row"><ShieldCheck/><div><b>Datos locales de demostración</b><p>Perfiles, actividades y resultados se guardan en este navegador. Usa únicamente datos ficticios; este prototipo no tiene cuentas ni permisos por rol.</p></div></div><div className="setting-row"><Sparkles/><div><b>IA: {aiReady?'conectada':'pendiente de configuración'}</b><p>La integración está preparada en el servidor. No escribas claves en perfiles, actividades ni en el navegador.</p></div></div><div className="setting-row"><CloudOff/><div><b>Actividades disponibles sin conexión</b><p>Abre la demo una vez con internet. Después podrás consultar lo guardado y registrar resultados. La generación de IA requiere internet.</p></div></div><div className="setting-row"><Users/><div><b>Escuela y familia</b><p>El selector permite explorar ambos espacios. La sincronización entre dispositivos y la autenticación quedan fuera de esta demo.</p></div></div><p className="notice">Soulink es apoyo educativo. No diagnostica ni sustituye a profesionales de salud o educación especializada.</p></section>}
-<footer><span className="footer-brand"><Heart size={14}/>Hecho para conectar con su forma de aprender.</span><span>Demo con perfiles ficticios · Datos en este dispositivo</span></footer></main></div>
-<Dialog open={modal!==''} onOpenChange={v=>{if(!v&&!busy)setModal('')}}><DialogContent className="soulink-dialog"><DialogTitle>{modal==='profile'?'Su forma de aprender':modal==='create'?'Una nueva experiencia':active?.title||'Actividad'}</DialogTitle><DialogDescription>{modal==='profile'?'Personaliza un perfil ficticio para explorar la demo.':modal==='create'?'Preparemos una actividad para '+p.name+'.':'Acompaña a '+p.name+' y avancen a su ritmo.'}</DialogDescription>
-{modal==='create'&&<div className="form-stack"><label htmlFor="goal">Objetivo</label><input id="goal" required maxLength={180} value={goal} onChange={e=>setGoal(e.target.value)}/><label>Tipo de recurso</label><Choice value={kind} onChange={setKind} values={['Actividad educativa','Historia social','Rutina','Material visual']} label="Tipo de recurso"/><div className="notice"><Sparkles size={18}/><div><b>Con el perfil de {p.name}</b><p>{p.interests} · {p.preferences}<br/>{plan.minutes} minutos · {plan.steps} pasos · {plan.breaks}</p></div></div><p className="small-muted">Al generar, se envían al proveedor la edad, preferencias, objetivo y observaciones educativas; no el nombre. Revisa el contenido antes de usarlo.</p><button className="btn primary full" disabled={busy||!online||!goal.trim()} onClick={()=>generate()}><Sparkles size={18}/>{busy?'Preparando con IA…':'Generar con IA'}</button>{!aiReady&&<p className="small-muted">Falta configurar el proveedor. Puedes recorrer el flujo con una actividad de ejemplo.</p>}{!online&&<p className="notice">Sin conexión. Puedes abrir las actividades guardadas.</p>}{error&&<p className="error" role="alert">{error}</p>}<button className="btn outline full" disabled={busy} onClick={()=>openActivity(examples[goal.toLowerCase().includes('conteo')?2:goal.toLowerCase().includes('rutina')?1:0])}>Explorar un ejemplo incluido<ArrowRight size={16}/></button></div>}
-{modal==='profile'&&<form className="form-stack" onSubmit={saveProfile}><div className="form-two"><label>Alias ficticio<input required maxLength={24} value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/></label><label>Edad<input required type="number" min={3} max={17} value={draft.age} onChange={e=>setDraft({...draft,age:Number(e.target.value)})}/></label></div>{([{key:'goal',label:'Objetivo educativo'},{key:'interests',label:'Intereses'},{key:'skills',label:'Fortalezas y habilidades'},{key:'preferences',label:'Preferencias de aprendizaje'}] as const).map(f=><label key={f.key}>{f.label}<input required maxLength={180} value={draft[f.key]} onChange={e=>setDraft({...draft,[f.key]:e.target.value})}/></label>)}<label>Nivel de apoyo</label><Choice value={draft.support} onChange={v=>setDraft({...draft,support:v})} values={['Acompañamiento ocasional','Acompañamiento frecuente','Acompañamiento continuo']} label="Nivel de apoyo"/><button className="btn primary full" type="submit">Guardar perfil<Check size={17}/></button></form>}
-{modal==='activity'&&active&&<div className="activity-detail">{step<0?<><div className="detail-tags"><span className="badge">{active.origin==='IA'?'Generada con IA':'Ejemplo incluido · sin IA'}</span><span><Clock3 size={14}/>{active.minutes} min</span><span>{active.steps.length} pasos</span></div><p>{active.description}</p><h3>Antes de empezar</h3><p>{active.materials}</p><ol>{active.steps.map((s,i)=><li key={i}>{s}</li>)}</ol><div className="notice">{active.adaptation}</div><button className="btn primary full" onClick={()=>setStep(0)}>Comenzar juntos<ArrowRight size={17}/></button></>:step<active.steps.length?<><div className="step-counter">PASO {step+1} DE {active.steps.length}</div><Progress value={((step+1)/active.steps.length)*100}/><div className="activity-step"><span>{step+1}</span><h2>{active.steps[step]}</h2></div><p className="small-muted">Pueden hacer una pausa cuando lo necesiten. No hay prisa.</p><div className="button-row"><button className="btn outline" onClick={()=>setStep(Math.max(-1,step-1))}>Anterior</button><button className="btn primary" onClick={()=>setStep(step+1)}>{step===active.steps.length-1?'Registrar resultado':'Siguiente'}<ArrowRight size={16}/></button></div><button className="text-button" onClick={()=>setStep(active.steps.length)}>Terminar por ahora</button></>:<><span className="icon-box mint"><Heart/></span><h2>¿Cómo fue esta experiencia?</h2><p>Tu observación ayuda a adaptar la siguiente actividad.</p><div className="feedback-options">{['La completó','Necesitó apoyo','Perdió interés','Fue demasiado fácil','Fue demasiado difícil'].map(v=><button key={v} className="btn outline" onClick={()=>feedback(v)}>{v}<ChevronRight size={17}/></button>)}</div></>}</div>}
-</DialogContent></Dialog>{toast&&<div className="toast" role="status"><Check size={18}/>{toast}<button onClick={()=>setToast('')} aria-label="Cerrar aviso"><X size={16}/></button></div>}
-</SidebarProvider>}
+import { useEffect, useState } from 'react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  BookOpen,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Clock3,
+  CloudOff,
+  Footprints,
+  House,
+  Info,
+  Layers3,
+  Leaf,
+  LoaderCircle,
+  Pencil,
+  Plus,
+  Search,
+  Settings2,
+  ShieldCheck,
+  TrendingUp,
+  Users,
+  Wifi,
+  X,
+} from 'lucide-react';
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+} from '@/components/ui/dialog';
+import {
+  initialProfiles,
+  examples,
+  adaptation,
+  type Profile,
+  type Activity,
+  type RecordEntry,
+} from '@/lib/soulink';
+import { setupOffline } from '@/lib/offline';
+import { createId } from '@/lib/id';
+const nav = [
+  { name: 'Mi espacio', label: 'Inicio', icon: House },
+  { name: 'Actividades', label: 'Actividades', icon: BookOpen },
+  { name: 'Soulink Cards', label: 'Adaptar', icon: Layers3 },
+  { name: 'Perfiles', label: 'Perfiles', icon: Users },
+  { name: 'Progreso', label: 'Progreso', icon: TrendingUp },
+];
+function cover(a: Activity) {
+  const text = (a.id + ' ' + a.title + ' ' + a.category).toLowerCase();
+  return /rutina|routine|manos|cotidiana/.test(text)
+    ? '/media/routine.webp'
+    : /space|conteo|contar|númer|estrella|lógico/.test(text)
+      ? '/media/counting.webp'
+      : '/media/emotions.webp';
+}
+function ActivityRow({
+  activity: a,
+  onOpen,
+}: {
+  activity: Activity;
+  onOpen: () => void;
+}) {
+  return (
+    <button className="activity-row" onClick={onOpen}>
+      <img src={cover(a)} alt="" width={96} height={96} loading="lazy" />
+      <span className="row-copy">
+        <small>{a.category}</small>
+        <b>{a.title}</b>
+        <span>
+          {a.minutes} min <span aria-hidden="true">·</span> {a.steps.length}{' '}
+          pasos
+        </span>
+      </span>
+      <ChevronRight size={18} />
+    </button>
+  );
+}
+export default function Home() {
+  const [page, setPage] = useState('Mi espacio'),
+    [role, setRole] = useState('Docente'),
+    [profiles, setProfiles] = useState<Profile[]>(initialProfiles),
+    [selected, setSelected] = useState('leo'),
+    [activities, setActivities] = useState<Activity[]>(examples),
+    [records, setRecords] = useState<RecordEntry[]>([]),
+    [ready, setReady] = useState(false),
+    [online, setOnline] = useState(true),
+    [storageError, setStorageError] = useState(''),
+    [toast, setToast] = useState(''),
+    [modal, setModal] = useState(''),
+    [active, setActive] = useState<Activity | null>(null),
+    [step, setStep] = useState(-1),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(''),
+    [aiReady, setAiReady] = useState(false),
+    [goal, setGoal] = useState('Reconocer emociones'),
+    [kind, setKind] = useState('Actividad educativa'),
+    [source, setSource] = useState(
+      'Lee la historia y responde cinco preguntas por escrito sobre cómo se sienten los personajes.',
+    ),
+    [draft, setDraft] = useState<Profile>(initialProfiles[0]);
+  const p = profiles.find((v) => v.id === selected) || profiles[0],
+    history = records.filter((r) => r.profileId === p.id),
+    plan = adaptation(history),
+    saved = activities.filter((a) => !a.profileId || a.profileId === p.id);
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem('soulink-v1');
+      if (stored) {
+        const d = JSON.parse(stored);
+        if (d.version === 1 && Array.isArray(d.profiles) && d.profiles.length) {
+          setProfiles(d.profiles);
+          setActivities(
+            (d.activities || examples).map((a: Activity) =>
+              a.origin === 'Ejemplo'
+                ? examples.find((e) => e.id === a.id) || a
+                : a,
+            ),
+          );
+          setRecords(d.records || []);
+          setSelected(
+            d.profiles.some((p: Profile) => p.id === d.selected)
+              ? d.selected
+              : d.profiles[0].id,
+          );
+        }
+      }
+    } catch {
+      setStorageError(
+        'No pudimos leer los datos locales. Puedes continuar con los ejemplos.',
+      );
+    }
+    setReady(true);
+    const sync = () => setOnline(navigator.onLine);
+    sync();
+    window.addEventListener('online', sync);
+    window.addEventListener('offline', sync);
+    fetch('/api/ai')
+      .then((r) => r.json() as Promise<{ configured: boolean }>)
+      .then((d) => setAiReady(d.configured === true))
+      .catch(() => {});
+    void setupOffline().catch(() => {});
+    return () => {
+      window.removeEventListener('online', sync);
+      window.removeEventListener('offline', sync);
+    };
+  }, []);
+  useEffect(() => {
+    if (ready)
+      try {
+        localStorage.setItem(
+          'soulink-v1',
+          JSON.stringify({
+            version: 1,
+            profiles,
+            activities,
+            records,
+            selected,
+          }),
+        );
+      } catch {
+        setStorageError(
+          'El almacenamiento está lleno o bloqueado. Los cambios no se conservarán.',
+        );
+      }
+  }, [ready, profiles, activities, records, selected]);
+  useEffect(() => {
+    if (toast) {
+      const t = setTimeout(() => setToast(''), 4500);
+      return () => clearTimeout(t);
+    }
+  }, [toast]);
+  useEffect(() => {
+    const context = (
+      document as Document & {
+        modelContext?: {
+          registerTool: (t: unknown, o: unknown) => Promise<void>;
+        };
+      }
+    ).modelContext;
+    if (!context) return;
+    const c = new AbortController();
+    Promise.resolve(
+      context.registerTool(
+        {
+          name: 'soulink_open_activity_creator',
+          description:
+            'Abre el formulario de actividad; no genera ni guarda contenido.',
+          inputSchema: {
+            type: 'object',
+            properties: {},
+            additionalProperties: false,
+          },
+          annotations: { readOnlyHint: false },
+          execute(input: unknown) {
+            if (
+              !input ||
+              typeof input !== 'object' ||
+              Object.keys(input).length
+            )
+              throw Error('No se aceptan parámetros');
+            setModal('create');
+            return { opened: true };
+          },
+        },
+        { signal: c.signal },
+      ),
+    ).catch(() => {});
+    return () => c.abort();
+  }, []);
+  useEffect(() => {
+    const bridge = (
+      window as Window & {
+        ReactNativeWebView?: { postMessage: (message: string) => void };
+      }
+    ).ReactNativeWebView;
+    if (!bridge) return;
+    bridge.postMessage(
+      JSON.stringify({
+        type: 'soulink-navigation',
+        canGoBack: modal !== '' || page !== 'Mi espacio',
+      }),
+    );
+    const goBack = () => {
+      if (modal) {
+        if (!busy) setModal('');
+      } else if (page !== 'Mi espacio') {
+        setPage('Mi espacio');
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      }
+    };
+    window.addEventListener('soulink-native-back', goBack);
+    return () => window.removeEventListener('soulink-native-back', goBack);
+  }, [modal, page, busy]);
+  function openActivity(a: Activity) {
+    setActive(a);
+    setStep(-1);
+    setError('');
+    setModal('activity');
+  }
+  function create() {
+    setGoal(p.goal);
+    setError('');
+    setModal('create');
+  }
+  async function generate(cards = false) {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch('/api/ai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          profile: {
+            age: p.age,
+            goal,
+            interests: p.interests,
+            support: p.support,
+            preferences: p.preferences,
+            skills: p.skills,
+          },
+          kind,
+          source: cards ? source : '',
+          history: history.slice(-8).map(({ outcome }) => ({ outcome })),
+        }),
+      });
+      const data = (await res.json()) as { error?: string; activity: Activity };
+      if (!res.ok)
+        throw Error(data.error || 'No se pudo generar la actividad.');
+      const a = {
+        ...data.activity,
+        id: createId(),
+        profileId: p.id,
+        origin: 'IA',
+        category: kind,
+      };
+      setActivities((prev) => [a, ...prev]);
+      openActivity(a);
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : 'No se pudo conectar. Intenta de nuevo.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  function feedback(outcome: string) {
+    if (!active) return;
+    setRecords((prev) => [
+      ...prev,
+      {
+        id: createId(),
+        profileId: p.id,
+        activityId: active.id,
+        title: active.title,
+        outcome,
+        date: new Date().toISOString(),
+        role,
+      },
+    ]);
+    setModal('');
+    setToast(
+      'Registro guardado. Soulink Adapt actualizó la siguiente propuesta.',
+    );
+  }
+  function saveProfile(e: React.FormEvent) {
+    e.preventDefault();
+    if (!draft.name.trim()) return;
+    setProfiles((prev) =>
+      prev.some((v) => v.id === draft.id)
+        ? prev.map((v) => (v.id === draft.id ? draft : v))
+        : [...prev, draft],
+    );
+    setSelected(draft.id);
+    setModal('');
+    setToast('Perfil guardado en este dispositivo.');
+  }
+  const [search, setSearch] = useState('');
+  const visible = saved.filter((a) =>
+    (a.title + ' ' + a.category)
+      .toLocaleLowerCase('es')
+      .includes(search.toLocaleLowerCase('es')),
+  );
+  const featured = saved.find((a) => a.id === 'emotions') || saved[0];
+  const titles: Record<string, string> = {
+    'Mi espacio': 'Un ratito para aprender.',
+    Actividades: 'Actividades',
+    Perfiles: 'Sus propios caminos.',
+    'Soulink Cards': 'Dale otra forma.',
+    Progreso: 'Cada paso cuenta.',
+    Configuración: 'Tu espacio.',
+  };
+  function navigate(next: string) {
+    setPage(next);
+    setSearch('');
+    setError('');
+    setToast('');
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+  function newProfile() {
+    setDraft({
+      ...initialProfiles[0],
+      id: createId(),
+      name: '',
+      interests: '',
+      skills: '',
+    });
+    setModal('profile');
+  }
+  function editProfile(value: Profile) {
+    setDraft(value);
+    setModal('profile');
+  }
+  return (
+    <div className="soulink-app">
+      <aside className="desktop-rail">
+        <button
+          className="wordmark"
+          onClick={() => navigate('Mi espacio')}
+          aria-label="Soulink, inicio"
+        >
+          <span className="brand-symbol">
+            <Leaf size={22} />
+          </span>
+          soulink
+        </button>
+        <nav aria-label="Navegación principal">
+          {nav.map((n) => (
+            <button
+              key={n.name}
+              className={page === n.name ? 'rail-link active' : 'rail-link'}
+              aria-current={page === n.name ? 'page' : undefined}
+              onClick={() => navigate(n.name)}
+            >
+              <n.icon size={21} />
+              {n.label}
+            </button>
+          ))}
+        </nav>
+        <div className="rail-bottom">
+          <p>
+            A su ritmo.
+            <br />A su manera.
+          </p>
+          <button
+            className="rail-link"
+            onClick={() => navigate('Configuración')}
+          >
+            <Settings2 size={20} />
+            Ajustes
+          </button>
+          <span className="local-note">
+            <span />
+            Guardado en este dispositivo
+          </span>
+        </div>
+      </aside>
+      <div className="app-shell">
+        <header className="app-header">
+          <button
+            className="wordmark mobile-brand"
+            onClick={() => navigate('Mi espacio')}
+            aria-label="Soulink, inicio"
+          >
+            soulink
+          </button>
+          <span className="desktop-date">Un espacio para aprender juntos</span>
+          <div className="header-actions">
+            {!online && (
+              <span className="offline-label">
+                <CloudOff size={16} />
+                Sin conexión
+              </span>
+            )}
+            <button
+              className="icon-button settings-button"
+              aria-label="Abrir ajustes"
+              onClick={() => navigate('Configuración')}
+            >
+              <Settings2 size={21} />
+            </button>
+            <button
+              className={'profile-dot ' + p.color}
+              aria-label={'Editar perfil de ' + p.name}
+              onClick={() => editProfile(p)}
+            >
+              {p.name[0]}
+            </button>
+          </div>
+        </header>
+        <main id="main-content">
+          <div className="page-heading">
+            <div>
+              <p className="eyebrow">
+                {page === 'Mi espacio'
+                  ? 'HOY, A SU RITMO'
+                  : page === 'Soulink Cards'
+                    ? 'ADAPTAR UNA ACTIVIDAD'
+                    : page === 'Configuración'
+                      ? 'AJUSTES'
+                      : page === 'Progreso'
+                        ? 'LO QUE VAMOS APRENDIENDO'
+                        : 'SOULINK'}
+              </p>
+              <h1>{titles[page]}</h1>
+              <p className="page-subtitle">
+                {page === 'Mi espacio'
+                  ? 'Pequeñas experiencias para compartir con ' + p.name + '.'
+                  : page === 'Actividades'
+                    ? 'Elige una idea y háganla suya.'
+                    : page === 'Perfiles'
+                      ? 'Lo que le gusta. Lo que le ayuda.'
+                      : page === 'Soulink Cards'
+                        ? 'Parte de algo que ya tienes.'
+                        : page === 'Progreso'
+                          ? 'Observa, acompaña y vuelve a intentar.'
+                          : 'Todo lo esencial, en un solo lugar.'}
+              </p>
+            </div>
+            {['Mi espacio', 'Actividades', 'Perfiles'].includes(page) && (
+              <button
+                className="add-button"
+                onClick={page === 'Perfiles' ? newProfile : create}
+                aria-label={
+                  page === 'Perfiles' ? 'Nuevo perfil' : 'Crear actividad'
+                }
+              >
+                <Plus size={23} />
+                <span>
+                  {page === 'Perfiles' ? 'Nuevo perfil' : 'Crear actividad'}
+                </span>
+              </button>
+            )}
+          </div>
+          {storageError && (
+            <p className="error" role="alert">
+              {storageError}
+            </p>
+          )}
+          {!['Perfiles', 'Configuración'].includes(page) && (
+            <div className="profile-switch">
+              <span className="switch-label">Para</span>
+              <button
+                className="profile-switch-button"
+                aria-label={'Cambiar perfil, actual: ' + p.name}
+                aria-haspopup="dialog"
+                aria-expanded={modal === 'choose-profile'}
+                onClick={() => setModal('choose-profile')}
+              >
+                <span
+                  className={'profile-dot switch-avatar ' + p.color}
+                  aria-hidden="true"
+                >
+                  {p.name[0]}
+                </span>
+                <span className="switch-name">
+                  {p.name}
+                  <span> · {p.age} años</span>
+                </span>
+                <ChevronDown size={16} aria-hidden="true" />
+              </button>
+              <span className="profile-context">{p.preferences}</span>
+            </div>
+          )}
+          {page === 'Mi espacio' && (
+            <div className="home-grid">
+              <section className="home-feature" aria-labelledby="today-label">
+                <div className="section-heading">
+                  <h2 id="today-label">Un buen comienzo</h2>
+                  <span className="section-note">PARA HOY</span>
+                </div>
+                {featured && (
+                  <article className="feature-card">
+                    <button
+                      className="feature-picture"
+                      onClick={() => openActivity(featured)}
+                      aria-label={'Abrir ' + featured.title}
+                    >
+                      <img
+                        src={cover(featured)}
+                        alt="Tarjetas ilustradas para explorar emociones"
+                        width={960}
+                        height={960}
+                        fetchPriority="high"
+                      />
+                      <span className="photo-badge">
+                        <Clock3 size={14} />
+                        {featured.minutes} minutos juntos
+                      </span>
+                    </button>
+                    <div className="feature-content">
+                      <span className="category-label">
+                        {featured.category}
+                      </span>
+                      <h3>{featured.title}</h3>
+                      <p>{featured.description}</p>
+                      <button
+                        className="btn primary"
+                        onClick={() => openActivity(featured)}
+                      >
+                        Vamos a empezar
+                        <ArrowRight size={18} />
+                      </button>
+                    </div>
+                  </article>
+                )}
+              </section>
+              <section className="home-library" aria-labelledby="ideas-label">
+                <div className="section-heading">
+                  <h2 id="ideas-label">Para explorar</h2>
+                  <button
+                    className="text-button"
+                    onClick={() => navigate('Actividades')}
+                  >
+                    Ver todas
+                    <ChevronRight size={15} />
+                  </button>
+                </div>
+                <div className="activity-list">
+                  {saved.slice(0, 3).map((a) => (
+                    <ActivityRow
+                      key={a.id}
+                      activity={a}
+                      onOpen={() => openActivity(a)}
+                    />
+                  ))}
+                </div>
+                <button
+                  className="adapt-shortcut"
+                  onClick={() => navigate('Soulink Cards')}
+                >
+                  <span className="soft-icon">
+                    <Layers3 size={24} />
+                  </span>
+                  <span>
+                    <b>¿Ya tienes una actividad?</b>
+                    <small>Adapta sus pasos a {p.name}.</small>
+                  </span>
+                  <ArrowUpRight size={21} />
+                </button>
+                <div className="rhythm-card">
+                  <span className="rhythm-line" />
+                  <span className="category-label">A SU RITMO</span>
+                  <h3>{plan.label}</h3>
+                  <p>{plan.description}</p>
+                  <button
+                    className="text-button"
+                    onClick={() => navigate('Progreso')}
+                  >
+                    Ver su recorrido
+                    <ArrowRight size={15} />
+                  </button>
+                </div>
+              </section>
+            </div>
+          )}
+          {page === 'Actividades' && (
+            <>
+              <label className="search-field">
+                <Search size={20} />
+                <input
+                  type="search"
+                  aria-label="Buscar actividades"
+                  placeholder="Buscar una actividad"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </label>
+              <div className="library-heading">
+                <span>
+                  {visible.length}{' '}
+                  {visible.length === 1 ? 'actividad' : 'actividades'}
+                </span>
+                <span>Listas para compartir</span>
+              </div>
+              <div className="library-grid">
+                {visible.map((a) => (
+                  <button
+                    className="library-card"
+                    key={a.id}
+                    onClick={() => openActivity(a)}
+                  >
+                    <div className="library-photo">
+                      <img
+                        src={cover(a)}
+                        alt=""
+                        width={960}
+                        height={960}
+                        loading="lazy"
+                      />
+                      <span className="photo-badge">{a.minutes} min</span>
+                    </div>
+                    <div className="library-copy">
+                      <span className="category-label">{a.category}</span>
+                      <h2>{a.title}</h2>
+                      <p>{a.description}</p>
+                      <span className="card-detail">
+                        {a.steps.length} pasos
+                        <ArrowUpRight size={18} />
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+              {!visible.length && (
+                <div className="empty-state">
+                  <Search size={30} />
+                  <h2>No encontramos esa actividad.</h2>
+                  <p>Prueba otra palabra o prepara una nueva.</p>
+                  <button className="btn primary" onClick={create}>
+                    Crear actividad
+                    <Plus size={17} />
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+          {page === 'Perfiles' && (
+            <>
+              <p className="section-note profile-example-note">
+                Los perfiles iniciales son ejemplos. Puedes editarlos o crear el
+                tuyo.
+              </p>
+              <div className="profiles-grid">
+                {profiles.map((v) => (
+                  <article className="profile-card" key={v.id}>
+                    <div className="profile-card-head">
+                      <span className={'profile-dot large ' + v.color}>
+                        {v.name[0]}
+                      </span>
+                      <button
+                        className="icon-button"
+                        aria-label={'Editar perfil de ' + v.name}
+                        onClick={() => editProfile(v)}
+                      >
+                        <Pencil size={18} />
+                      </button>
+                    </div>
+                    <h2>
+                      {v.name}
+                      <span>{v.age} años</span>
+                    </h2>
+                    <p>{v.goal}</p>
+                    <dl>
+                      <dt>Le gusta</dt>
+                      <dd>{v.interests || 'Añade sus intereses'}</dd>
+                      <dt>Le ayuda</dt>
+                      <dd>{v.preferences}</dd>
+                    </dl>
+                    <button
+                      className={
+                        'btn full ' + (selected === v.id ? 'subtle' : 'outline')
+                      }
+                      onClick={() => {
+                        setSelected(v.id);
+                        navigate('Mi espacio');
+                      }}
+                    >
+                      {selected === v.id
+                        ? 'Continuar con ' + v.name
+                        : 'Elegir a ' + v.name}
+                      <ArrowRight size={17} />
+                    </button>
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
+          {page === 'Soulink Cards' && (
+            <div className="adapt-layout">
+              <section className="panel">
+                <div className="panel-heading">
+                  <span className="soft-icon">
+                    <Layers3 size={24} />
+                  </span>
+                  <div>
+                    <h2>La actividad original</h2>
+                    <p>Vamos a hacerla más accesible.</p>
+                  </div>
+                </div>
+                <label className="field-label" htmlFor="source">
+                  ¿Qué van a hacer?
+                </label>
+                <textarea
+                  id="source"
+                  maxLength={4000}
+                  value={source}
+                  onChange={(e) => setSource(e.target.value)}
+                  rows={6}
+                  placeholder="Pega aquí las instrucciones…"
+                />
+                <label className="field-label" htmlFor="cards-goal">
+                  ¿Qué quieres trabajar?
+                </label>
+                <input
+                  id="cards-goal"
+                  maxLength={180}
+                  value={goal}
+                  onChange={(e) => setGoal(e.target.value)}
+                />
+                <div className="helper-note">
+                  <Info size={17} />
+                  <p>
+                    Se usarán las preferencias de {p.name}. Revisa los pasos
+                    antes de empezar.
+                  </p>
+                </div>
+                <button
+                  className="btn primary full"
+                  disabled={busy || !online || !source.trim() || !goal.trim()}
+                  onClick={() => generate(true)}
+                >
+                  {busy ? (
+                    <LoaderCircle className="spin" size={18} />
+                  ) : (
+                    <ArrowRight size={18} />
+                  )}{' '}
+                  {busy ? 'Preparando los pasos…' : 'Adaptar actividad'}
+                </button>
+                <p className="privacy-caption">
+                  Al continuar, envías las instrucciones y los datos educativos
+                  del perfil a DeepSeek. No se envía el nombre. Usa datos
+                  ficticios.
+                </p>
+                {error && (
+                  <p className="error" role="alert">
+                    {error}
+                  </p>
+                )}
+              </section>
+              <aside className="adapt-guide">
+                <img
+                  src="/media/counting.webp"
+                  alt="Estrellas y fichas de madera sobre una mesa"
+                  width={960}
+                  height={960}
+                />
+                <div>
+                  <span className="category-label">
+                    MENOS PRISA. MÁS ESPACIO.
+                  </span>
+                  <h2>
+                    El mismo objetivo,
+                    <br />
+                    paso a paso.
+                  </h2>
+                  <ul>
+                    <li>
+                      <Check size={17} />
+                      Instrucciones más claras
+                    </li>
+                    <li>
+                      <Check size={17} />
+                      Tiempo para hacer pausas
+                    </li>
+                    <li>
+                      <Check size={17} />
+                      Apoyos que le resulten familiares
+                    </li>
+                  </ul>
+                </div>
+              </aside>
+            </div>
+          )}
+          {page === 'Progreso' && (
+            <div className="progress-layout">
+              <section className="panel">
+                <div className="section-heading">
+                  <h2>El recorrido de {p.name}</h2>
+                  <span className="count-pill">{history.length}</span>
+                </div>
+                {!history.length ? (
+                  <div className="empty-state">
+                    <span className="soft-icon">
+                      <Footprints size={28} />
+                    </span>
+                    <h3>El primer paso está por llegar.</h3>
+                    <p>
+                      Después de una actividad, cuéntanos cómo fue. Las
+                      observaciones aparecerán aquí.
+                    </p>
+                    <button
+                      className="btn primary"
+                      onClick={() => navigate('Actividades')}
+                    >
+                      Elegir una actividad
+                      <ArrowRight size={17} />
+                    </button>
+                  </div>
+                ) : (
+                  <ol className="history-list">
+                    {history
+                      .slice()
+                      .reverse()
+                      .map((r) => (
+                        <li key={r.id}>
+                          <span className="history-dot">
+                            <Check size={17} />
+                          </span>
+                          <div>
+                            <h3>{r.title}</h3>
+                            <p>{r.outcome}</p>
+                            <time>
+                              {new Date(r.date).toLocaleDateString('es-MX', {
+                                day: 'numeric',
+                                month: 'long',
+                              })}{' '}
+                              · {r.role}
+                            </time>
+                          </div>
+                        </li>
+                      ))}
+                  </ol>
+                )}
+              </section>
+              <section className="rhythm-card">
+                <span className="category-label">PARA LA PRÓXIMA VEZ</span>
+                <h2>{plan.label}</h2>
+                <p>{plan.description}</p>
+                <dl>
+                  <dt>Tiempo sugerido</dt>
+                  <dd>{plan.minutes} minutos</dd>
+                  <dt>Pasos</dt>
+                  <dd>{plan.steps}, con espacio para pausar</dd>
+                  <dt>Descansos</dt>
+                  <dd>{plan.breaks}</dd>
+                </dl>
+                <button className="btn primary full" onClick={create}>
+                  Preparar otra actividad
+                  <ArrowRight size={17} />
+                </button>
+              </section>
+            </div>
+          )}
+          {page === 'Configuración' && (
+            <div className="settings-layout">
+              <section className="panel">
+                <h2>Preferencias</h2>
+                <label className="setting-row">
+                  <span>
+                    <b>Mi espacio</b>
+                    <small>Etiqueta de las observaciones que registres.</small>
+                  </span>
+                  <select
+                    aria-label="Mi espacio"
+                    value={role}
+                    onChange={(e) => setRole(e.target.value)}
+                  >
+                    <option>Docente</option>
+                    <option>Familia</option>
+                  </select>
+                </label>
+                <div className="setting-row">
+                  <span>
+                    <b>Preparación de actividades</b>
+                    <small>
+                      {aiReady
+                        ? 'DeepSeek configurado. Necesitas saldo en tu cuenta para crear actividades.'
+                        : 'Falta completar la conexión del servicio.'}
+                    </small>
+                  </span>
+                  <span
+                    className={'status-dot ' + (aiReady ? 'connected' : '')}
+                  />
+                </div>
+              </section>
+              <section className="panel">
+                <h2>Tu aplicación</h2>
+                <p>SOULINK 1.0.1</p>
+                <button
+                  className="btn outline full"
+                  onClick={() => {
+                    const url = new URL(window.location.href);
+                    url.searchParams.set(
+                      'soulink-refresh',
+                      Date.now().toString(),
+                    );
+                    window.location.replace(url.toString());
+                  }}
+                >
+                  Actualizar aplicación
+                  <ArrowRight size={17} />
+                </button>
+              </section>
+              <section className="panel">
+                <h2>Tus datos</h2>
+                <div className="settings-info">
+                  <ShieldCheck size={22} />
+                  <div>
+                    <h3>En este dispositivo</h3>
+                    <p>
+                      Los perfiles y resultados se guardan en este navegador. No
+                      se sincronizan con otros teléfonos. Esta versión es de
+                      prueba: usa datos ficticios.
+                    </p>
+                  </div>
+                </div>
+                <div className="settings-info">
+                  <Wifi size={22} />
+                  <div>
+                    <h3>Conexión</h3>
+                    <p>
+                      Crear y adaptar actividades requiere internet. Si accedes
+                      con el QR local, mantén la computadora encendida y
+                      conectada a la misma red.
+                    </p>
+                  </div>
+                </div>
+                <div className="settings-info">
+                  <Info size={22} />
+                  <div>
+                    <h3>Una ayuda para acompañar</h3>
+                    <p>
+                      Las propuestas se preparan con IA y necesitan revisión
+                      adulta. Soulink es apoyo educativo; no diagnostica ni
+                      sustituye atención profesional.
+                    </p>
+                  </div>
+                </div>
+              </section>
+            </div>
+          )}
+          <footer>
+            Hecho para aprender juntos.<span>Guardado en este dispositivo</span>
+          </footer>
+        </main>
+      </div>
+      <nav className="bottom-nav" aria-label="Navegación móvil">
+        {nav.map((n) => (
+          <button
+            key={n.name}
+            aria-current={page === n.name ? 'page' : undefined}
+            className={page === n.name ? 'active' : ''}
+            onClick={() => navigate(n.name)}
+          >
+            <n.icon size={22} strokeWidth={page === n.name ? 2.2 : 1.7} />
+            <span>{n.label}</span>
+          </button>
+        ))}
+      </nav>
+      <Dialog
+        open={modal !== ''}
+        onOpenChange={(v) => {
+          if (!v && !busy) setModal('');
+        }}
+      >
+        <DialogContent
+          presentation="sheet"
+          className={
+            'soulink-dialog' +
+            (modal === 'choose-profile' ? ' profile-picker-dialog' : '')
+          }
+          showCloseButton={!busy}
+        >
+          <span className="sheet-handle" />
+          <DialogTitle>
+            {modal === 'choose-profile'
+              ? '¿Con quién aprendemos hoy?'
+              : modal === 'profile'
+                ? 'Su forma de aprender'
+                : modal === 'create'
+                  ? 'Preparemos algo juntos.'
+                  : active?.title || 'Actividad'}
+          </DialogTitle>
+          <DialogDescription>
+            {modal === 'choose-profile'
+              ? 'Elige un perfil para ver sus actividades y progreso.'
+              : modal === 'profile'
+                ? 'Cuéntanos lo que le gusta y lo que le ayuda.'
+                : modal === 'create'
+                  ? 'Una actividad a la medida de ' + p.name + '.'
+                  : 'Acompaña a ' + p.name + ' y avancen a su ritmo.'}
+          </DialogDescription>
+          {modal === 'choose-profile' && (
+            <div className="profile-picker">
+              <div
+                className="profile-picker-list"
+                role="group"
+                aria-label="Perfiles disponibles"
+              >
+                {profiles.map((profile) => (
+                  <button
+                    key={profile.id}
+                    className={
+                      'profile-choice' +
+                      (selected === profile.id ? ' is-selected' : '')
+                    }
+                    aria-pressed={selected === profile.id}
+                    onClick={() => {
+                      setSelected(profile.id);
+                      setError('');
+                      setModal('');
+                    }}
+                  >
+                    <span
+                      className={'profile-dot large ' + profile.color}
+                      aria-hidden="true"
+                    >
+                      {profile.name[0]}
+                    </span>
+                    <span className="profile-choice-copy">
+                      <b>{profile.name}</b>
+                      <span>
+                        {profile.age} años
+                        {selected === profile.id ? ' · Perfil actual' : ''}
+                      </span>
+                    </span>
+                    <span className="profile-choice-check" aria-hidden="true">
+                      {selected === profile.id && (
+                        <Check size={17} strokeWidth={2.5} />
+                      )}
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <button
+                className="profile-manage"
+                onClick={() => {
+                  setModal('');
+                  navigate('Perfiles');
+                }}
+              >
+                <Users size={18} aria-hidden="true" />
+                Gestionar perfiles
+                <ChevronRight size={17} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+          {modal === 'create' && (
+            <div className="form-stack">
+              <label htmlFor="goal">¿Qué quieres trabajar?</label>
+              <input
+                id="goal"
+                required
+                maxLength={180}
+                value={goal}
+                onChange={(e) => setGoal(e.target.value)}
+              />
+              <label htmlFor="kind">Tipo de actividad</label>
+              <select
+                id="kind"
+                value={kind}
+                onChange={(e) => setKind(e.target.value)}
+              >
+                {[
+                  'Actividad educativa',
+                  'Historia social',
+                  'Rutina',
+                  'Material visual',
+                ].map((v) => (
+                  <option key={v}>{v}</option>
+                ))}
+              </select>
+              <div className="preparation-summary">
+                <span className={'profile-dot ' + p.color}>{p.name[0]}</span>
+                <div>
+                  <b>Pensada para {p.name}</b>
+                  <p>
+                    {plan.minutes} minutos · {plan.steps} pasos · Sin prisa
+                  </p>
+                </div>
+              </div>
+              <button
+                className="btn primary full"
+                disabled={busy || !online || !goal.trim()}
+                onClick={() => generate()}
+              >
+                {busy ? (
+                  <LoaderCircle className="spin" size={18} />
+                ) : (
+                  <ArrowRight size={18} />
+                )}{' '}
+                {busy ? 'Preparando tu actividad…' : 'Preparar actividad'}
+              </button>
+              <p className="privacy-caption">
+                Al continuar, envías la edad, preferencias, objetivo y
+                observaciones educativas al servicio de IA, sin el nombre. Usa
+                datos ficticios y revisa el resultado.
+              </p>
+              {!online && (
+                <p className="helper-note">
+                  Sin conexión. Puedes abrir una actividad guardada.
+                </p>
+              )}
+              {!aiReady && (
+                <p className="helper-note">
+                  Falta conectar el servicio. Puedes empezar con un ejemplo.
+                </p>
+              )}
+              {error && (
+                <p className="error" role="alert">
+                  {error}
+                </p>
+              )}
+              <button
+                className="text-button centered"
+                disabled={busy}
+                onClick={() =>
+                  openActivity(
+                    examples[
+                      goal.toLowerCase().includes('conteo')
+                        ? 2
+                        : goal.toLowerCase().includes('rutina')
+                          ? 1
+                          : 0
+                    ],
+                  )
+                }
+              >
+                Usar una actividad incluida
+                <ChevronRight size={15} />
+              </button>
+            </div>
+          )}
+          {modal === 'profile' && (
+            <form className="form-stack" onSubmit={saveProfile}>
+              <div className="form-two">
+                <label>
+                  Alias
+                  <input
+                    required
+                    maxLength={24}
+                    value={draft.name}
+                    onChange={(e) =>
+                      setDraft({ ...draft, name: e.target.value })
+                    }
+                  />
+                </label>
+                <label>
+                  Edad
+                  <input
+                    required
+                    type="number"
+                    inputMode="numeric"
+                    min={3}
+                    max={17}
+                    value={draft.age}
+                    onChange={(e) =>
+                      setDraft({ ...draft, age: Number(e.target.value) })
+                    }
+                  />
+                </label>
+              </div>
+              {(
+                [
+                  { key: 'goal', label: 'Objetivo educativo' },
+                  { key: 'interests', label: 'Intereses' },
+                  { key: 'skills', label: 'Fortalezas y habilidades' },
+                  { key: 'preferences', label: 'Preferencias de aprendizaje' },
+                ] as const
+              ).map((f) => (
+                <label key={f.key}>
+                  {f.label}
+                  <input
+                    required
+                    maxLength={180}
+                    value={draft[f.key]}
+                    onChange={(e) =>
+                      setDraft({ ...draft, [f.key]: e.target.value })
+                    }
+                  />
+                </label>
+              ))}
+              <label htmlFor="support">Nivel de apoyo</label>
+              <select
+                id="support"
+                value={draft.support}
+                onChange={(e) =>
+                  setDraft({ ...draft, support: e.target.value })
+                }
+              >
+                {[
+                  'Acompañamiento ocasional',
+                  'Acompañamiento frecuente',
+                  'Acompañamiento continuo',
+                ].map((v) => (
+                  <option key={v}>{v}</option>
+                ))}
+              </select>
+              <button className="btn primary full" type="submit">
+                Guardar perfil
+                <Check size={18} />
+              </button>
+            </form>
+          )}
+          {modal === 'activity' && active && (
+            <div className="activity-detail">
+              {step < 0 ? (
+                <>
+                  <img
+                    className="detail-cover"
+                    src={cover(active)}
+                    alt="Portada ilustrativa de la actividad"
+                    width={960}
+                    height={960}
+                  />
+                  <div className="detail-tags">
+                    <span>
+                      <Clock3 size={15} />
+                      {active.minutes} min
+                    </span>
+                    <span>{active.steps.length} pasos</span>
+                    <span>
+                      {active.origin === 'IA'
+                        ? 'Propuesta con IA'
+                        : 'Actividad incluida'}
+                    </span>
+                  </div>
+                  <p>{active.description}</p>
+                  <h3>Antes de empezar</h3>
+                  <p>{active.materials}</p>
+                  <ol className="steps-preview">
+                    {active.steps.map((s, i) => (
+                      <li key={i}>
+                        <span>{i + 1}</span>
+                        {s}
+                      </li>
+                    ))}
+                  </ol>
+                  <div className="helper-note">
+                    <Info size={18} />
+                    <p>{active.adaptation}</p>
+                  </div>
+                  <button
+                    className="btn primary full"
+                    onClick={() => setStep(0)}
+                  >
+                    Comenzar juntos
+                    <ArrowRight size={18} />
+                  </button>
+                </>
+              ) : step < active.steps.length ? (
+                <>
+                  <div className="step-heading">
+                    <span>
+                      Paso {step + 1} de {active.steps.length}
+                    </span>
+                    <span>A su ritmo</span>
+                  </div>
+                  <div
+                    className="step-track"
+                    role="progressbar"
+                    aria-label="Progreso de la actividad"
+                    aria-valuemin={0}
+                    aria-valuemax={active.steps.length}
+                    aria-valuenow={step + 1}
+                  >
+                    {active.steps.map((_, i) => (
+                      <span key={i} className={i <= step ? 'done' : ''} />
+                    ))}
+                  </div>
+                  {active.id === 'emotions' && (
+                    <img
+                      className="emotion-support"
+                      src="/media/emotions.webp"
+                      alt="Tres expresiones ilustradas: alegría, calma y sorpresa"
+                      width={960}
+                      height={960}
+                    />
+                  )}
+                  <div className="activity-step">
+                    <span>{String(step + 1).padStart(2, '0')}</span>
+                    <h2>{active.steps[step]}</h2>
+                  </div>
+                  <p className="step-note">
+                    Pueden pausar cuando lo necesiten.
+                  </p>
+                  <div className="button-row">
+                    <button
+                      className="btn outline"
+                      onClick={() => setStep(Math.max(-1, step - 1))}
+                    >
+                      <ChevronLeft size={18} />
+                      Anterior
+                    </button>
+                    <button
+                      className="btn primary"
+                      onClick={() => setStep(step + 1)}
+                    >
+                      {step === active.steps.length - 1
+                        ? 'Terminar'
+                        : 'Siguiente'}
+                      <ArrowRight size={18} />
+                    </button>
+                  </div>
+                  <button
+                    className="text-button centered"
+                    onClick={() => setStep(active.steps.length)}
+                  >
+                    Terminar por ahora
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div className="feedback-heading">
+                    <span className="soft-icon">
+                      <Check size={28} />
+                    </span>
+                    <h2>¿Cómo les fue?</h2>
+                    <p>Cada experiencia nos ayuda a preparar la siguiente.</p>
+                  </div>
+                  <div className="feedback-options">
+                    {[
+                      'La completó',
+                      'Necesitó apoyo',
+                      'Perdió interés',
+                      'Fue demasiado fácil',
+                      'Fue demasiado difícil',
+                    ].map((v) => (
+                      <button
+                        key={v}
+                        className="feedback-button"
+                        onClick={() => feedback(v)}
+                      >
+                        {v}
+                        <ChevronRight size={18} />
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+      {toast && (
+        <div className="toast" role="status">
+          <Check size={18} />
+          <span>{toast}</span>
+          <button
+            className="icon-button"
+            onClick={() => setToast('')}
+            aria-label="Cerrar aviso"
+          >
+            <X size={17} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

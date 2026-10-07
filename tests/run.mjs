@@ -8,4 +8,4 @@ for(const file of ['lib/soulink.ts','lib/ai.ts','tests/ai.test.ts']){
  const dest='.test-build/'+file.replace(/\.ts$/,'.mjs');
  await fs.mkdir(path.dirname(dest),{recursive:true});await fs.writeFile(dest,compiled);
 }
-const result=spawnSync(process.execPath,['--test','.test-build/tests/ai.test.mjs','tests/offline.test.mjs'],{stdio:'inherit'});process.exit(result.status??1);
+const result=spawnSync(process.execPath,['--test','.test-build/tests/ai.test.mjs','tests/offline.test.mjs','tests/id.test.mjs'],{stdio:'inherit'});process.exit(result.status??1);
