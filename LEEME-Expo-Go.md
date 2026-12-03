@@ -27,9 +27,10 @@ Los datos se guardan en el almacenamiento local de la vista integrada. El
 almacenamiento de Expo Go es distinto del de Chrome: los datos anteriores de
 Chrome se conservan, pero no se importan automáticamente a Expo Go.
 
-DeepSeek sigue en el servidor y la clave permanece en `.dev.vars`.
-El paquete móvil contiene únicamente la dirección pública local del servidor.
-La creación de propuestas sigue necesitando saldo disponible en DeepSeek.
+Qwen3 4B se ejecuta en Ollama en la computadora y `.dev.vars` solo contiene su
+dirección y nombre de modelo. No se envía una clave ni se usa una API en la nube.
+El paquete móvil contiene únicamente la dirección del servidor SOULINK; la
+computadora debe mantener abiertos SOULINK y Ollama.
 
 ## Si no abre
 

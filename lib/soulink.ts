@@ -20,6 +20,27 @@ export type Activity = {
   materials: string;
   adaptation: string;
   origin: string;
+  objective?: string;
+  skill?: string;
+  ageRange?: string;
+  difficulty?: 'easy' | 'medium' | 'hard';
+  instructions?: string;
+  activities?: ActivityExercise[];
+  completionMessage?: string;
+};
+export type ActivityExercise = {
+  type:
+    | 'multiple_choice'
+    | 'math'
+    | 'reflection'
+    | 'routine'
+    | 'creative'
+    | 'interactive';
+  question: string;
+  answer: string | null;
+  options: string[];
+  choiceFeedback?: string[];
+  feedback: string;
 };
 export type RecordEntry = {
   id: string;

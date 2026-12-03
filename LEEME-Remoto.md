@@ -3,7 +3,7 @@
 1. Abre **Iniciar-SOULINK-Remoto.cmd** en la computadora.
 2. Espera a que termine de preparar la aplicación y se abra la página del QR.
 3. En Android, abre **Expo Go → Scan QR code** y escanea **SOULINK-Remoto**.
-4. Introduce el código privado que aparece debajo del QR. No es tu clave de DeepSeek.
+4. Introduce el código privado que aparece debajo del QR.
 5. Mantén la computadora encendida, con internet y el iniciador abierto.
 
 Puedes abrir también el enlace «Abrir en el navegador» desde cualquier red.
@@ -14,8 +14,9 @@ se generan en archivos locales ignorados por Git; no se incluyen en el paquete E
 
 El acceso es temporal: cerrar el iniciador o apagar la computadora detiene el servicio.
 Cada inicio genera direcciones y código nuevos. El QR antiguo deja de funcionar.
-Comparte el QR y código únicamente con las personas a quienes quieras dar acceso:
-pueden usar las funciones de la app, incluida la generación con tu cuenta de DeepSeek.
+Comparte el QR y código únicamente con las personas a quienes quieras dar acceso.
+La generación de actividades utiliza el Ollama local de la computadora que aloja
+SOULINK; mantén ambos programas abiertos.
 
 Los perfiles y resultados siguen guardándose en el dispositivo, vinculados a la
 dirección web. **Al cambiar el enlace temporal, no aparecerán los datos guardados en
@@ -30,7 +31,8 @@ La sesión de acceso dura hasta 24 horas o hasta reiniciar el iniciador.
   comprobación del origen en solicitudes que cambian datos.
 - Manifiesto, paquete Android y recursos móviles de Expo, sin claves privadas.
   Las rutas administrativas de Metro quedan bloqueadas en el acceso público.
-- La clave DeepSeek se carga en el servidor desde `.dev.vars`. No se envía al teléfono.
+- Qwen3 se ejecuta en Ollama local. No se envía una clave al teléfono ni se usa
+  un proveedor de IA en la nube.
 - El acceso remoto desactiva el service worker para no conservar páginas privadas
   en su caché una vez que expire la sesión.
 

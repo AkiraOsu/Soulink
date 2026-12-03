@@ -39,8 +39,8 @@ Esta entrega sirve la aplicacion desde la computadora; no es un APK. La
 instalacion completa como PWA y el service worker requieren HTTPS en el telefono.
 No se promete un arranque sin conexion desde esta direccion HTTP local.
 Los perfiles se guardan por dispositivo y direccion: no se sincronizan con el PC.
-La generacion de IA requiere conexion y una configuracion valida del proveedor;
-se configuro DeepSeek con la clave privada. La autenticacion funciona; la generacion requiere recargar el saldo de DeepSeek.
+La generación de actividades utiliza Qwen3 4B en Ollama local. No requiere una
+clave ni un proveedor en la nube; Ollama debe estar abierto en la computadora.
 
 ## Verificacion del 27 de septiembre de 2026
 
@@ -55,4 +55,4 @@ Documentacion: https://developer.mozilla.org/en-US/docs/Web/API/Crypto/randomUUI
 
 ## Rediseño y proveedor
 
-Consulta [ANDROID-Y-DEEPSEEK.md](docs/ANDROID-Y-DEEPSEEK.md) para el diseño actual, la configuración y el resultado de las pruebas.
+Consulta [ANDROID-Y-OLLAMA.md](docs/ANDROID-Y-OLLAMA.md) para configurar Ollama y usar la aplicación en Android.

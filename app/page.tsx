@@ -38,6 +38,7 @@ import {
   adaptation,
   type Profile,
   type Activity,
+  type ActivityExercise,
   type RecordEntry,
 } from '@/lib/soulink';
 import { setupOffline } from '@/lib/offline';
@@ -49,6 +50,7 @@ const nav = [
   { name: 'Perfiles', label: 'Perfiles', icon: Users },
   { name: 'Progreso', label: 'Progreso', icon: TrendingUp },
 ];
+const stepOptions = [2, 3, 4, 5, 6];
 function cover(a: Activity) {
   const text = (a.id + ' ' + a.title + ' ' + a.category).toLowerCase();
   return /rutina|routine|manos|cotidiana/.test(text)
@@ -96,16 +98,20 @@ export default function Home() {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [aiReady, setAiReady] = useState(false),
+    [aiStatus, setAiStatus] = useState('Comprobando Ollama…'),
     [goal, setGoal] = useState('Reconocer emociones'),
     [kind, setKind] = useState('Actividad educativa'),
-    [source, setSource] = useState(
-      'Lee la historia y responde cinco preguntas por escrito sobre cómo se sienten los personajes.',
-    ),
+    [source, setSource] = useState(''),
+    [stepCount, setStepCount] = useState<number | null>(null),
+    [selectedAnswer, setSelectedAnswer] = useState(''),
+    [answerFeedback, setAnswerFeedback] = useState(''),
     [draft, setDraft] = useState<Profile>(initialProfiles[0]);
   const p = profiles.find((v) => v.id === selected) || profiles[0],
     history = records.filter((r) => r.profileId === p.id),
     plan = adaptation(history),
-    saved = activities.filter((a) => !a.profileId || a.profileId === p.id);
+    selectedStepCount = stepCount ?? plan.steps,
+    saved = activities.filter((a) => !a.profileId || a.profileId === p.id),
+    currentExercise = active?.activities?.[step];
   useEffect(() => {
     try {
       const stored = localStorage.getItem('soulink-v1');
@@ -139,9 +145,25 @@ export default function Home() {
     window.addEventListener('online', sync);
     window.addEventListener('offline', sync);
     fetch('/api/ai')
-      .then((r) => r.json() as Promise<{ configured: boolean }>)
-      .then((d) => setAiReady(d.configured === true))
-      .catch(() => {});
+      .then(async (response) => {
+        if (!response.ok) throw Error('No pudimos consultar Ollama.');
+        return (await response.json()) as {
+          configured: boolean;
+          available: boolean;
+          modelAvailable: boolean;
+          message: string;
+        };
+      })
+      .then((data) => {
+        setAiReady(data.configured && data.available && data.modelAvailable);
+        setAiStatus(data.message);
+      })
+      .catch(() => {
+        setAiReady(false);
+        setAiStatus(
+          'No se pudo consultar Ollama. Comprueba que SOULINK y Ollama estén abiertos en esta computadora.',
+        );
+      });
     void setupOffline().catch(() => {});
     return () => {
       window.removeEventListener('online', sync);
@@ -238,15 +260,20 @@ export default function Home() {
   function openActivity(a: Activity) {
     setActive(a);
     setStep(-1);
+    setSelectedAnswer('');
+    setAnswerFeedback('');
     setError('');
     setModal('activity');
   }
   function create() {
     setGoal(p.goal);
+    setSource('');
+    setStepCount(null);
     setError('');
     setModal('create');
   }
-  async function generate(cards = false) {
+  
+  async function generate() {
     setBusy(true);
     setError('');
     try {
@@ -256,14 +283,16 @@ export default function Home() {
         body: JSON.stringify({
           profile: {
             age: p.age,
-            goal,
+            goal: p.goal,
             interests: p.interests,
             support: p.support,
             preferences: p.preferences,
             skills: p.skills,
           },
+          adultGoal: goal,
           kind,
-          source: cards ? source : '',
+          source,
+          steps: selectedStepCount,
           history: history.slice(-8).map(({ outcome }) => ({ outcome })),
         }),
       });
@@ -288,6 +317,32 @@ export default function Home() {
     } finally {
       setBusy(false);
     }
+  }
+  function answerExercise(exercise: ActivityExercise, answer: string) {
+    setSelectedAnswer(answer);
+    const choiceIndex = exercise.options.indexOf(answer);
+    const feedback =
+      exercise.choiceFeedback?.[choiceIndex] ||
+      (answer === exercise.answer
+        ? exercise.feedback
+        : 'Puedes revisar la situación y probar otra opción.');
+    setAnswerFeedback(
+      exercise.answer !== null && answer !== exercise.answer
+        ? `Aún no. ${feedback}`
+        : feedback,
+    );
+  }
+  const requiresCorrectAnswer = Boolean(
+    currentExercise &&
+      currentExercise.answer !== null &&
+      currentExercise.options.length > 0,
+  );
+  const canAdvance =
+    !requiresCorrectAnswer || selectedAnswer === currentExercise?.answer;
+  function changeStep(next: number) {
+    setSelectedAnswer('');
+    setAnswerFeedback('');
+    setStep(next);
   }
   function feedback(outcome: string) {
     if (!active) return;
@@ -336,6 +391,7 @@ export default function Home() {
     Configuración: 'Tu espacio.',
   };
   function navigate(next: string) {
+    if (next === 'Soulink Cards') setStepCount(null);
     setPage(next);
     setSearch('');
     setError('');
@@ -732,17 +788,33 @@ export default function Home() {
                   value={source}
                   onChange={(e) => setSource(e.target.value)}
                   rows={6}
-                  placeholder="Pega aquí las instrucciones…"
+                  placeholder="Describe libremente la actividad, el juego o los retos que quieres preparar…"
                 />
                 <label className="field-label" htmlFor="cards-goal">
                   ¿Qué quieres trabajar?
                 </label>
-                <input
+                <textarea
                   id="cards-goal"
-                  maxLength={180}
+                  maxLength={1000}
                   value={goal}
                   onChange={(e) => setGoal(e.target.value)}
+                  rows={3}
+                  placeholder="Describe el aprendizaje o propósito de la actividad…"
                 />
+                <label className="field-label" htmlFor="cards-step-count">
+                  Cantidad de pasos
+                </label>
+                <select
+                  id="cards-step-count"
+                  value={selectedStepCount}
+                  onChange={(e) => setStepCount(Number(e.target.value))}
+                >
+                  {stepOptions.map((count) => (
+                    <option key={count} value={count}>
+                      {count} pasos
+                    </option>
+                  ))}
+                </select>
                 <div className="helper-note">
                   <Info size={17} />
                   <p>
@@ -752,8 +824,8 @@ export default function Home() {
                 </div>
                 <button
                   className="btn primary full"
-                  disabled={busy || !online || !source.trim() || !goal.trim()}
-                  onClick={() => generate(true)}
+                  disabled={busy || !source.trim() || !goal.trim()}
+                  onClick={generate}
                 >
                   {busy ? (
                     <LoaderCircle className="spin" size={18} />
@@ -763,9 +835,9 @@ export default function Home() {
                   {busy ? 'Preparando los pasos…' : 'Adaptar actividad'}
                 </button>
                 <p className="privacy-caption">
-                  Al continuar, envías las instrucciones y los datos educativos
-                  del perfil a DeepSeek. No se envía el nombre. Usa datos
-                  ficticios.
+                  Las instrucciones y los datos educativos se procesan con
+                  Ollama en esta computadora. No se envía el nombre ni se usa un
+                  servicio de IA en la nube.
                 </p>
                 {error && (
                   <p className="error" role="alert">
@@ -898,11 +970,7 @@ export default function Home() {
                 <div className="setting-row">
                   <span>
                     <b>Preparación de actividades</b>
-                    <small>
-                      {aiReady
-                        ? 'DeepSeek configurado. Necesitas saldo en tu cuenta para crear actividades.'
-                        : 'Falta completar la conexión del servicio.'}
-                    </small>
+                    <small>{aiStatus}</small>
                   </span>
                   <span
                     className={'status-dot ' + (aiReady ? 'connected' : '')}
@@ -1073,13 +1141,25 @@ export default function Home() {
           )}
           {modal === 'create' && (
             <div className="form-stack">
+              <label htmlFor="source">¿Qué van a hacer?</label>
+              <textarea
+                id="source"
+                required
+                maxLength={4000}
+                value={source}
+                onChange={(e) => setSource(e.target.value)}
+                rows={4}
+                placeholder="Describe libremente el juego, la historia o los retos que quieres preparar…"
+              />
               <label htmlFor="goal">¿Qué quieres trabajar?</label>
-              <input
+              <textarea
                 id="goal"
                 required
-                maxLength={180}
+                maxLength={1000}
                 value={goal}
                 onChange={(e) => setGoal(e.target.value)}
+                rows={3}
+                placeholder="¿Qué aprendizaje o propósito te gustaría trabajar?"
               />
               <label htmlFor="kind">Tipo de actividad</label>
               <select
@@ -1096,19 +1176,32 @@ export default function Home() {
                   <option key={v}>{v}</option>
                 ))}
               </select>
+              <label htmlFor="step-count">Cantidad de pasos</label>
+              <select
+                id="step-count"
+                value={selectedStepCount}
+                onChange={(e) => setStepCount(Number(e.target.value))}
+              >
+                {stepOptions.map((count) => (
+                  <option key={count} value={count}>
+                    {count} pasos
+                  </option>
+                ))}
+              </select>
               <div className="preparation-summary">
                 <span className={'profile-dot ' + p.color}>{p.name[0]}</span>
                 <div>
                   <b>Pensada para {p.name}</b>
                   <p>
-                    {plan.minutes} minutos · {plan.steps} pasos · Sin prisa
+                    {plan.minutes} minutos · {selectedStepCount} pasos · Sin
+                    prisa
                   </p>
                 </div>
               </div>
               <button
                 className="btn primary full"
-                disabled={busy || !online || !goal.trim()}
-                onClick={() => generate()}
+                disabled={busy || !source.trim() || !goal.trim()}
+                onClick={generate}
               >
                 {busy ? (
                   <LoaderCircle className="spin" size={18} />
@@ -1118,18 +1211,19 @@ export default function Home() {
                 {busy ? 'Preparando tu actividad…' : 'Preparar actividad'}
               </button>
               <p className="privacy-caption">
-                Al continuar, envías la edad, preferencias, objetivo y
-                observaciones educativas al servicio de IA, sin el nombre. Usa
-                datos ficticios y revisa el resultado.
+                Los datos del perfil y tus instrucciones se procesan con Qwen3
+                en Ollama local. No se envían a servicios de IA en la nube ni se
+                incluye el nombre. Revisa la actividad antes de usarla.
               </p>
               {!online && (
                 <p className="helper-note">
-                  Sin conexión. Puedes abrir una actividad guardada.
+                  Sin internet. Ollama puede seguir funcionando localmente si
+                  está abierto en esta computadora.
                 </p>
               )}
               {!aiReady && (
                 <p className="helper-note">
-                  Falta conectar el servicio. Puedes empezar con un ejemplo.
+                  {aiStatus} También puedes empezar con una actividad incluida.
                 </p>
               )}
               {error && (
@@ -1244,7 +1338,9 @@ export default function Home() {
                       <Clock3 size={15} />
                       {active.minutes} min
                     </span>
-                    <span>{active.steps.length} pasos</span>
+                    <span>{active.steps.length} retos</span>
+                    {active.ageRange && <span>{active.ageRange}</span>}
+                    {active.skill && <span>{active.skill}</span>}
                     <span>
                       {active.origin === 'IA'
                         ? 'Propuesta con IA'
@@ -1252,6 +1348,12 @@ export default function Home() {
                     </span>
                   </div>
                   <p>{active.description}</p>
+                  {active.instructions && (
+                    <>
+                      <h3>¿Cómo jugamos?</h3>
+                      <p>{active.instructions}</p>
+                    </>
+                  )}
                   <h3>Antes de empezar</h3>
                   <p>{active.materials}</p>
                   <ol className="steps-preview">
@@ -1268,7 +1370,7 @@ export default function Home() {
                   </div>
                   <button
                     className="btn primary full"
-                    onClick={() => setStep(0)}
+                    onClick={() => changeStep(0)}
                   >
                     Comenzar juntos
                     <ArrowRight size={18} />
@@ -1307,20 +1409,57 @@ export default function Home() {
                     <span>{String(step + 1).padStart(2, '0')}</span>
                     <h2>{active.steps[step]}</h2>
                   </div>
+                  {currentExercise?.options.length ? (
+                    <div className="feedback-options">
+                      {currentExercise.options.map((option) => (
+                        <button
+                          key={option}
+                          className="feedback-button"
+                          aria-pressed={selectedAnswer === option}
+                          onClick={() =>
+                            answerExercise(currentExercise, option)
+                          }
+                        >
+                          {option}
+                          <ChevronRight size={18} />
+                        </button>
+                      ))}
+                    </div>
+                  ) : currentExercise?.type === 'reflection' ? (
+                    <p className="helper-note">
+                      No hay respuestas correctas o incorrectas; cada persona
+                      puede compartir lo que siente o pasar.
+                    </p>
+                  ) : currentExercise?.type === 'interactive' ? (
+                    <p className="helper-note">
+                      Elige una opción para descubrir qué puede pasar. No se
+                      califica; cada elección ayuda a aprender.
+                    </p>
+                  ) : null}
+                  {answerFeedback && (
+                    <output className="step-note">{answerFeedback}</output>
+                  )}
+                  {requiresCorrectAnswer && !canAdvance && (
+                    <output className="helper-note">
+                      Elige la opción que mejor respeta el orden o la regla para
+                      continuar. Puedes intentarlo de nuevo.
+                    </output>
+                  )}
                   <p className="step-note">
                     Pueden pausar cuando lo necesiten.
                   </p>
                   <div className="button-row">
                     <button
                       className="btn outline"
-                      onClick={() => setStep(Math.max(-1, step - 1))}
+                      onClick={() => changeStep(Math.max(-1, step - 1))}
                     >
                       <ChevronLeft size={18} />
                       Anterior
                     </button>
                     <button
                       className="btn primary"
-                      onClick={() => setStep(step + 1)}
+                      disabled={!canAdvance}
+                      onClick={() => changeStep(step + 1)}
                     >
                       {step === active.steps.length - 1
                         ? 'Terminar'
@@ -1330,7 +1469,7 @@ export default function Home() {
                   </div>
                   <button
                     className="text-button centered"
-                    onClick={() => setStep(active.steps.length)}
+                    onClick={() => changeStep(active.steps.length)}
                   >
                     Terminar por ahora
                   </button>
@@ -1342,7 +1481,10 @@ export default function Home() {
                       <Check size={28} />
                     </span>
                     <h2>¿Cómo les fue?</h2>
-                    <p>Cada experiencia nos ayuda a preparar la siguiente.</p>
+                    <p>
+                      {active.completionMessage ||
+                        'Cada experiencia nos ayuda a preparar la siguiente.'}
+                    </p>
                   </div>
                   <div className="feedback-options">
                     {[
